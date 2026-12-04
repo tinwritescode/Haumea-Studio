@@ -1,0 +1,13 @@
+[package]
+name = "haumea-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust core domain, GTA SA / RenderWare asset parsers, and SA-MP/open.mp Pawn engine for Haumea Studio."
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
