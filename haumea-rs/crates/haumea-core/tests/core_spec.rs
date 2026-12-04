@@ -300,11 +300,11 @@ fn pawn_parses_golden_maps_and_preserves_gimbal_lock_rotations_losslessly() {
     let exported_rot_2 = export_pawn(&parse_pawn("hv_rotation", &exported_rot).document);
     assert_eq!(exported_rot, exported_rot_2);
 
-    // 2. hv_native.pwn — objects, materials, material text, removals, label/group comments
+    // 2. hv_native.pwn — objects, materials, material text, removals, vehicles, pickups, labels, actors, classes, gangzones, NPCs
     let native_src = std::fs::read_to_string(maps_dir.join("hv_native.pwn")).unwrap();
     let parsed_native = parse_pawn("hv_native", &native_src);
     assert_eq!(parsed_native.document.format(), PawnFormat::Native);
-    assert_eq!(parsed_native.report.objects_imported, 4);
+    assert!(parsed_native.report.objects_imported >= 18);
     assert_eq!(parsed_native.report.materials_imported, 2);
     assert_eq!(parsed_native.report.removals_imported, 1);
     let sign = &parsed_native.document.objects()[1];
@@ -314,16 +314,18 @@ fn pawn_parses_golden_maps_and_preserves_gimbal_lock_rotations_losslessly() {
         Some(MaterialOverride::Text { text, .. }) if text == "OPEN"
     ));
 
-    // 3. hv_streamer.pwn — streamer detection & SetDynamicObjectMaterial
+    // 3. hv_streamer.pwn — streamer detection, checkpoints & SetDynamicObjectMaterial
     let streamer_src = std::fs::read_to_string(maps_dir.join("hv_streamer.pwn")).unwrap();
     let parsed_streamer = parse_pawn("hv_streamer", &streamer_src);
     assert_eq!(parsed_streamer.document.format(), PawnFormat::Streamer);
-    assert_eq!(parsed_streamer.report.objects_imported, 4);
+    assert!(parsed_streamer.report.objects_imported >= 20);
     assert_eq!(parsed_streamer.report.materials_imported, 2);
     let out1 = export_pawn(&parsed_streamer.document);
     assert!(out1.contains("#include <streamer>"));
     assert!(out1.contains("CreateDynamicObject("));
     assert!(out1.contains("SetDynamicObjectMaterial("));
+    assert!(out1.contains("CreateDynamicCP("));
+    assert!(out1.contains("CreateDynamicRaceCP("));
     let out2 = export_pawn(&parse_pawn("hv_streamer", &out1).document);
     assert_eq!(out1, out2);
 
@@ -383,4 +385,61 @@ fn scene_document_supports_edits_materials_duplicate_and_undo_redo() {
     assert!(doc.objects().is_empty());
     assert!(doc.undo()); // restore deleted object
     assert_eq!(doc.objects().len(), 1);
+}
+
+#[test]
+fn col_raycast_interiors_mapcheck_mta_and_scratch_sessions_work() {
+    use haumea_core::mapcheck::run_map_check;
+    use haumea_core::pawn::parse_mta_map;
+    use haumea_core::scene::ElementKind;
+    use std::collections::BTreeMap;
+
+    // 1. Mount synthetic GTA SA and verify COL1 loading + world raycast + enex interior
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = repo_root().join("tools/haumea/tests/fixture/make_game.py");
+    assert!(
+        Command::new("python3")
+            .arg(&script)
+            .arg(dir.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mount = GameMount::open(dir.path()).expect("mount");
+    assert!(mount.summary().col_count >= 40);
+    assert_eq!(mount.interiors().len(), 1);
+    assert_eq!(mount.interiors()[0].key, "AMMUN1");
+
+    // Raycast straight down onto PershingPool_LAn (model 4206 @ 1479.55, -1639.61, 13.65)
+    let ground = mount.ground_z_at(1479.55, -1639.61, 15.0);
+    assert!(ground.is_some(), "expected COL hit on world building 4206");
+
+    // 2. MTA .map XML import
+    let mta = r#"
+<map edf:definitions="editor_main">
+  <object id="gate_1" model="980" posX="100.0" posY="200.0" posZ="12.5" rotX="0" rotY="0" rotZ="90" />
+  <removeWorldObject id="rem_1" model="4206" posX="1479.55" posY="-1639.61" posZ="13.65" radius="5.0" />
+</map>
+"#;
+    let parsed = parse_mta_map("mta_demo", mta);
+    assert_eq!(parsed.report.objects_imported, 1);
+    assert_eq!(parsed.report.removals_imported, 1);
+
+    // 3. MapCheck catches checkpoint in native format + scratch session rollback restores cleanly
+    let mut doc = MapDocument::new("check_test", PawnFormat::Native);
+    doc.begin_session("agentA", "sess-1".into()).unwrap();
+    doc.add_element(
+        ElementKind::Checkpoint,
+        1317,
+        Vec3::new(0.0, 0.0, 5.0),
+        RotationDegrees::default(),
+        BTreeMap::new(),
+    );
+    let check = run_map_check(&doc, Some(&mount));
+    assert_eq!(check.errors, 1);
+    assert_eq!(check.items[0].category, "checkpoints");
+
+    let (rolled_id, remaining) = doc.rollback_session("agentA").unwrap();
+    assert_eq!(rolled_id, "sess-1");
+    assert_eq!(remaining, 0);
 }

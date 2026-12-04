@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { z } from "zod";
 import {
@@ -8,6 +9,8 @@ import {
   GameSummarySchema,
   type ImportPawnResponse,
   ImportPawnResponseSchema,
+  type MapCheckReport,
+  MapCheckReportSchema,
   type MaterialOverride,
   type ModelDef,
   ModelDefSchema,
@@ -20,6 +23,14 @@ import {
   decodeHmtxTexture,
 } from "./domain";
 
+export async function subscribeSceneChanges(onChange: () => void): Promise<() => void> {
+  return listen("haumea://scene-changed", () => onChange());
+}
+
+export async function checkMap(): Promise<MapCheckReport> {
+  return invokeParsed("check_map", {}, MapCheckReportSchema);
+}
+
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
@@ -27,7 +38,7 @@ export function isTauriRuntime(): boolean {
 async function invokeParsed<T>(
   cmd: string,
   args: Record<string, unknown>,
-  schema: z.ZodType<T>,
+  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
 ): Promise<T> {
   const raw: unknown = await invoke(cmd, args);
   return schema.parse(raw);
@@ -67,8 +78,8 @@ export async function pickAndImportPawnFile(): Promise<ImportPawnResponse | null
   const selected = await open({
     directory: false,
     multiple: false,
-    title: "Open SA-MP / open.mp Pawn Map",
-    filters: [{ name: "Pawn Maps", extensions: ["pwn", "inc"] }],
+    title: "Open Pawn / MTA / IPL Map",
+    filters: [{ name: "Map Files", extensions: ["pwn", "inc", "map", "ipl"] }],
   });
   if (typeof selected !== "string") return null;
   return invokeParsed("import_pawn_file", { path: selected }, ImportPawnResponseSchema);

@@ -1,0 +1,15 @@
+[package]
+name = "haumea-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HAUMEA_IPC/1 framed Unix/TCP server and headless CLI for Namaka MCP backward compatibility."
+
+[dependencies]
+haumea-core = { path = "../haumea-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

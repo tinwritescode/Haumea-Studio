@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   addObject,
+  checkMap,
   deleteObject,
   duplicateObject,
   exportPawnCode,
@@ -15,12 +16,14 @@ import {
   searchModels,
   setMapFormat,
   setObjectMaterial,
+  subscribeSceneChanges,
   undoScene,
   updateObjectTransform,
 } from "./api";
 import {
   type GameSummary,
   type GizmoMode,
+  type MapCheckReport,
   type ModelDef,
   type PawnFormat,
   type PlacedObject,
@@ -33,10 +36,12 @@ import { SceneViewport } from "./viewport/SceneViewport";
 
 const BROWSER_PREVIEW_SCENE: SceneSnapshot = {
   map_name: "browser_preview",
+  path: null,
   format: "streamer",
   objects: [
     {
       id: 1,
+      kind: "object",
       model_id: 19353,
       position: { x: 0, y: 0, z: 1.5 },
       rotation: { x: 0, y: 0, z: 0 },
@@ -48,6 +53,7 @@ const BROWSER_PREVIEW_SCENE: SceneSnapshot = {
       label: "wall_preview",
       group: "Preview",
       materials: [],
+      extra: {},
     },
   ],
   removals: [],
@@ -76,21 +82,37 @@ export function App() {
   const [pawnModal, setPawnModal] = useState<{ mode: "export" | "import"; code: string } | null>(
     null,
   );
+  const [mapCheck, setMapCheck] = useState<MapCheckReport | null>(null);
   const [status, setStatus] = useState<string>(
-    tauri ? "Ready — mount GTA SA folder or open a .pwn map." : "Browser preview (run via Tauri for Rust core).",
+    tauri
+      ? "Ready — Namaka IPC active. Mount GTA SA folder or open a .pwn / .map / .ipl file."
+      : "Browser preview (run via Tauri for Rust core & Namaka IPC).",
   );
 
   useEffect(() => {
     if (!tauri) return;
-    void Promise.all([getScene(), getGameSummary()])
-      .then(([s, g]) => {
-        setScene(s);
-        setGame(g);
-        setSelectedId(s.objects[0]?.id ?? null);
-      })
-      .catch((err: unknown) => {
-        setStatus(`Init error: ${String(err)}`);
-      });
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    const refresh = () => {
+      void Promise.all([getScene(), getGameSummary()])
+        .then(([s, g]) => {
+          if (!active) return;
+          setScene(s);
+          setGame(g);
+        })
+        .catch((err: unknown) => {
+          if (active) setStatus(`Sync error: ${String(err)}`);
+        });
+    };
+    refresh();
+    void subscribeSceneChanges(refresh).then((fn) => {
+      if (active) unlisten = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
   }, [tauri]);
 
   useEffect(() => {
@@ -264,6 +286,21 @@ export function App() {
           </button>
           <button type="button" onClick={() => void handleShowExport()} disabled={!tauri}>
             Pawn Code
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!tauri) return;
+              void checkMap().then((report) => {
+                setMapCheck(report);
+                setStatus(
+                  `Map Check: ${report.errors} errors, ${report.warnings} warnings (${report.format}).`,
+                );
+              });
+            }}
+            disabled={!tauri}
+          >
+            Map Check
           </button>
           <button
             type="button"
@@ -496,6 +533,34 @@ export function App() {
       </main>
 
       <footer className="statusbar">{status}</footer>
+
+      {mapCheck && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal">
+            <div className="section-header">
+              <h2>
+                Map Check — {mapCheck.errors} errors, {mapCheck.warnings} warnings ({mapCheck.format})
+              </h2>
+              <button type="button" onClick={() => setMapCheck(null)}>
+                Close
+              </button>
+            </div>
+            {mapCheck.items.length === 0 ? (
+              <p className="muted">No issues found. Map is ready for open.mp / SA-MP.</p>
+            ) : (
+              <ul className="item-list">
+                {mapCheck.items.map((item, idx) => (
+                  <li key={idx} className="row">
+                    <span>
+                      [{item.severity.toUpperCase()}] ({item.category}) {item.text}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
 
       {pawnModal && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">

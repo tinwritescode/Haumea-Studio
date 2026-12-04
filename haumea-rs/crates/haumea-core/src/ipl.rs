@@ -18,6 +18,16 @@ pub struct IplInstance {
     pub lod_index: i32,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InteriorEntry {
+    pub index: usize,
+    pub interior: i32,
+    pub name: String,
+    pub key: String,
+    pub position: Vec3,
+    pub angle: f64,
+}
+
 pub fn parse_text_ipl(source: &str) -> Vec<IplInstance> {
     let mut out = Vec::new();
     let mut in_inst = false;
@@ -73,6 +83,54 @@ pub fn parse_text_ipl(source: &str) -> Vec<IplInstance> {
             position: Vec3::new(px, py, pz),
             rotation: RwQuat::new(qx, qy, qz, qw),
             lod_index,
+        });
+    }
+
+    out
+}
+
+/// Parses GTA SA `enex` (entrance/exit interior markers) from text IPL files.
+pub fn parse_ipl_enex(source: &str, start_index: usize) -> Vec<InteriorEntry> {
+    let mut out = Vec::new();
+    let mut in_enex = false;
+
+    for raw_line in source.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if !in_enex {
+            if line.eq_ignore_ascii_case("enex") {
+                in_enex = true;
+            }
+            continue;
+        }
+        if line.eq_ignore_ascii_case("end") {
+            in_enex = false;
+            continue;
+        }
+        let f: Vec<&str> = line.split(',').map(str::trim).collect();
+        // enex: enterX, enterY, enterZ, enterAngle, sizeX, sizeY, sizeZ, exitX, exitY, exitZ, exitAngle, targetInt, flags, "NAME", ...
+        if f.len() < 14 {
+            continue;
+        }
+        let (Ok(ex), Ok(ey), Ok(ez), Ok(angle), Ok(interior)) = (
+            f[7].parse::<f64>(),
+            f[8].parse::<f64>(),
+            f[9].parse::<f64>(),
+            f[10].parse::<f64>(),
+            f[11].parse::<i32>(),
+        ) else {
+            continue;
+        };
+        let key = f[13].trim_matches('"').to_string();
+        out.push(InteriorEntry {
+            index: start_index + out.len(),
+            interior,
+            name: key.clone(),
+            key,
+            position: Vec3::new(ex, ey, ez),
+            angle,
         });
     }
 

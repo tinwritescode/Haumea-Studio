@@ -1,7 +1,9 @@
+pub mod col;
 pub mod game;
 pub mod ide;
 pub mod img;
 pub mod ipl;
+pub mod mapcheck;
 pub mod math;
 pub mod pawn;
 pub mod rw;

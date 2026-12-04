@@ -15,6 +15,22 @@ export const RotationDegreesSchema = z.object({
 
 export const PawnFormatSchema = z.enum(["native", "streamer"]);
 
+export const ElementKindSchema = z.enum([
+  "object",
+  "vehicle",
+  "pickup",
+  "label",
+  "actor",
+  "class",
+  "gangzone",
+  "mapicon",
+  "npc",
+  "pathpoint",
+  "sound",
+  "checkpoint",
+  "area",
+]);
+
 export const MaterialOverrideSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("texture"),
@@ -40,6 +56,7 @@ export const MaterialOverrideSchema = z.discriminatedUnion("kind", [
 
 export const PlacedObjectSchema = z.object({
   id: z.number().int().nonnegative(),
+  kind: ElementKindSchema.default("object"),
   model_id: z.number().int(),
   position: Vec3Schema,
   rotation: RotationDegreesSchema,
@@ -51,6 +68,7 @@ export const PlacedObjectSchema = z.object({
   label: z.string().nullable(),
   group: z.string().nullable(),
   materials: z.array(MaterialOverrideSchema),
+  extra: z.record(z.string(), z.string()).default({}),
 });
 
 export const RemovedBuildingSchema = z.object({
@@ -62,6 +80,7 @@ export const RemovedBuildingSchema = z.object({
 
 export const SceneSnapshotSchema = z.object({
   map_name: z.string(),
+  path: z.string().nullable().default(null),
   format: PawnFormatSchema,
   objects: z.array(PlacedObjectSchema),
   removals: z.array(RemovedBuildingSchema),
@@ -75,7 +94,23 @@ export const GameSummarySchema = z.object({
   model_count: z.number().int().nonnegative(),
   world_instance_count: z.number().int().nonnegative(),
   img_archive_count: z.number().int().nonnegative(),
+  col_count: z.number().int().nonnegative().default(0),
+  interior_count: z.number().int().nonnegative().default(0),
   has_samp_assets: z.boolean(),
+});
+
+export const MapCheckItemSchema = z.object({
+  severity: z.enum(["error", "warning", "note"]),
+  category: z.string(),
+  text: z.string(),
+  instance_ids: z.array(z.number().int().nonnegative()),
+});
+
+export const MapCheckReportSchema = z.object({
+  format: PawnFormatSchema,
+  errors: z.number().int().nonnegative(),
+  warnings: z.number().int().nonnegative(),
+  items: z.array(MapCheckItemSchema),
 });
 
 export const ModelKindSchema = z.discriminatedUnion("kind", [
@@ -114,11 +149,13 @@ export const ImportPawnResponseSchema = z.object({
 export type Vec3 = z.infer<typeof Vec3Schema>;
 export type RotationDegrees = z.infer<typeof RotationDegreesSchema>;
 export type PawnFormat = z.infer<typeof PawnFormatSchema>;
+export type ElementKind = z.infer<typeof ElementKindSchema>;
 export type MaterialOverride = z.infer<typeof MaterialOverrideSchema>;
 export type PlacedObject = z.infer<typeof PlacedObjectSchema>;
 export type RemovedBuilding = z.infer<typeof RemovedBuildingSchema>;
 export type SceneSnapshot = z.infer<typeof SceneSnapshotSchema>;
 export type GameSummary = z.infer<typeof GameSummarySchema>;
+export type MapCheckReport = z.infer<typeof MapCheckReportSchema>;
 export type ModelDef = z.infer<typeof ModelDefSchema>;
 export type PawnImportReport = z.infer<typeof PawnImportReportSchema>;
 export type ImportPawnResponse = z.infer<typeof ImportPawnResponseSchema>;
